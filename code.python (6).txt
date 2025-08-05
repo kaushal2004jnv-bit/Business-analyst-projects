@@ -1,0 +1,121 @@
+import pandas as pd
+import numpy as np
+import statsmodels.api as sm
+import matplotlib.pyplot as plt
+from matplotlib.gridspec import GridSpec
+from datetime import timedelta
+
+# Step 1: Load data from Excel
+def load_data():
+    try:
+        df = pd.read_excel('prices_data.xlsx', sheet_name='Sheet1')
+        print("Data loaded successfully:")
+        print(df.head())
+        return df
+    except Exception as e:
+        print(f"Error loading data: {e}")
+        return None
+
+# Step 2: Preprocess data for time series
+def preprocess_data(df):
+    try:
+        df['Date'] = pd.to_datetime(df['Date'])
+        df.set_index('Date', inplace=True)
+        df.sort_index(inplace=True)
+        return df
+    except Exception as e:
+        print(f"Error processing data: {e}")
+        return None
+
+# Step 3: Fit ARIMA model and forecast
+def forecast_prices(df, target_col='Price', forecast_period=30):
+    try:
+        # Fit ARIMA model
+        model = sm.tsa.arima.ARIMA(df[target_col], order=(1,1,1))
+        results = model.fit()
+        
+        # Generate forecast
+        forecast = results.get_forecast(steps=forecast_period)
+        forecast_mean = forecast.predicted_mean
+        conf_int = forecast.conf_int()
+        
+        # Create future dates
+        last_date = df.index[-1]
+        future_dates = [last_date + timedelta(days=i) for i in range(1, forecast_period+1)]
+        forecast_df = pd.DataFrame({
+            'Date': future_dates,
+            'Forecast': forecast_mean.values,
+            'Lower_CI': conf_int.iloc[:,0],
+            'Upper_CI': conf_int.iloc[:,1]
+        }).set_index('Date')
+        
+        return df, forecast_df, results
+    except Exception as e:
+        print(f"Error in forecasting: {e}")
+        return None, None, None
+
+# Step 4: Visualize results
+def visualize_results(historical, forecast, title="Price Forecasting"):
+    plt.figure(figsize=(18, 10))
+    gs = GridSpec(2, 2, height_ratios=[2, 1])
+    
+    # Main forecast plot
+    ax1 = plt.subplot(gs[0, :])
+    ax1.plot(historical.index, historical['Price'], 
+             label='Historical Prices', linewidth=2, color='#1f77b4')
+    ax1.plot(forecast.index, forecast['Forecast'], 
+             label='Forecasted Prices', linewidth=2, color='#ff7f0e')
+    ax1.fill_between(forecast.index, 
+                    forecast['Lower_CI'], 
+                    forecast['Upper_CI'], 
+                    color='#ff7f0e', alpha=0.1)
+    ax1.set_title(f'{title} - ARIMA Forecast', fontsize=16)
+    ax1.set_ylabel('Price', fontsize=12)
+    ax1.legend(fontsize=12)
+    ax1.grid(True, linestyle='--', alpha=0.7)
+    
+    # Bar chart of forecasted changes
+    ax2 = plt.subplot(gs[1, 0])
+    changes = forecast['Forecast'].diff().dropna()
+    colors = ['green' if x > 0 else 'red' for x in changes]
+    ax2.bar(changes.index, changes, color=colors, width=0.8)
+    ax2.set_title('Daily Forecasted Changes', fontsize=14)
+    ax2.set_ylabel('Price Change', fontsize=10)
+    ax2.grid(axis='y', linestyle='--', alpha=0.3)
+    
+    # Residuals distribution
+    ax3 = plt.subplot(gs[1, 1])
+    residuals = historical['Price'] - model_results.predict(start=historical.index[0], 
+                                                          end=historical.index[-1])
+    ax3.hist(residuals, bins=30, color='#9467bd', alpha=0.7)
+    ax3.set_title('Residuals Distribution', fontsize=14)
+    ax3.set_xlabel('Error', fontsize=10)
+    ax3.grid(True, linestyle='--', alpha=0.3)
+    
+    plt.tight_layout()
+    plt.savefig('price_forecast.png', dpi=300, bbox_inches='tight')
+    plt.show()
+
+# Main execution
+if __name__ == "__main__":
+    # Load and prepare data
+    data = load_data()
+    if data is not None:
+        processed_data = preprocess_data(data)
+        if processed_data is not None:
+            historical_data, forecast_data, model_results = forecast_prices(processed_data)
+            
+            if historical_data is not None and forecast_data is not None:
+                print("\nForecast Results:")
+                print(forecast_data.head())
+                
+                # Model summary
+                print("\nModel Summary:")
+                print(model_results.summary())
+                
+                # Visualizations
+                visualize_results(historical_data, forecast_data)
+                
+                # Save forecast data to Excel
+                forecast_data.reset_index().to_excel('price_forecast.xlsx', index=False)
+                print("\nForecast saved to 'price_forecast.xlsx'")
