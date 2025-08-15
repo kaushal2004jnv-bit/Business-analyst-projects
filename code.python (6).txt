@@ -1,3 +1,5 @@
+#project on forecast sales by timeseries model 
+
 import pandas as pd
 import numpy as np
 import statsmodels.api as sm
